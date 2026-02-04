@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Metro Power and Trading Supplies, Inc.</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (to interpret JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Firebase Compat Libraries -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        /* Custom scrollbar for better look */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #059669; }
+        
+        /* Modal Animation */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes scaleIn {
+            from { transform: scale(0.95); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .animate-fadeIn { animation: fadeIn 0.2s ease-out; }
+        .animate-scaleIn { animation: scaleIn 0.3s ease-out; }
+
+        /* Loading Spinner */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #10b981;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+    <!-- Visual Loading State -->
+    <div id="root">
+        <div style="text-align: center; padding-top: 50px; font-family: sans-serif;">
+            <div class="loader"></div>
+            <h2 style="color: #047857;">Loading Metro Power...</h2>
+            <p style="color: #666; font-size: 14px;">If this takes longer than 5 seconds, please check your internet connection.</p>
+        </div>
+    </div>
+
+    <!-- Error Catcher for Mobile Debugging -->
+    <script>
+        window.onerror = function(msg, url, line, col, error) {
+            var root = document.getElementById('root');
+            root.innerHTML = `
+                <div style="padding: 20px; color: red; font-family: monospace; background: #fff0f0; border: 2px solid red; margin: 20px;">
+                    <h3 style="font-weight: bold;">Something went wrong</h3>
+                    <p><strong>Error:</strong> ${msg}</p>
+                    <p><strong>Line:</strong> ${line}</p>
+                    <p>Please take a screenshot of this and send it to the developer.</p>
+                </div>
+            `;
+            return false;
+        };
+    </script>
+
+    <script type="text/babel">
+        // --- CONFIGURATION SECTION ---------------------------------------------
+        // TODO: Replace the object below with your actual Firebase Config keys
+        const firebaseConfig = {
+            apiKey: "REPLACE_WITH_YOUR_API_KEY",
+            authDomain: "REPLACE_WITH_YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "REPLACE_WITH_YOUR_PROJECT_ID",
+            storageBucket: "REPLACE_WITH_YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "REPLACE_WITH_YOUR_SENDER_ID",
+            appId: "REPLACE_WITH_YOUR_APP_ID"
+        };
+        // -----------------------------------------------------------------------
+
+        // --- Initialize Firebase ---
+        let app, auth, db;
+        let firebaseInitialized = false;
+
+        try {
+            if (firebaseConfig.apiKey !== "REPLACE_WITH_YOUR_API_KEY") {
+                firebase.initializeApp(firebaseConfig);
+                auth = firebase.auth();
+                db = firebase.firestore();
+                firebaseInitialized = true;
+            } else {
+                console.warn("Firebase Config not set. Running in Demo Mode.");
+            }
+        } catch (error) {
+            console.error("Firebase Initialization Error:", error);
+            // We do not stop execution, we let the app run in demo mode
+        }
+
+        // --- Icons (SVG Components) ---
+        const Icon = ({ path, className }) => (
+            <svg 
+                xmlns="http://www.w3.org/2000/svg" 
+                viewBox="0 0 24 24" 
+                fill="none" 
+                stroke="currentColor" 
+                strokeWidth="2" 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                className={className}
+            >
+                {path}
+            </svg>
+        );
+
+        const Icons = {
+            Zap: (p) => <Icon {...p} path={<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>} />,
+            Battery: (p) => <Icon {...p} path={<><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/></>} />,
+            Box: (p) => <Icon {...p} path={<><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></>} />,
+            Activity: (p) => <Icon {...p} path={<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>} />,
+            Phone: (p) => <Icon {...p} path={<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>} />,
+            Mail: (p) => <Icon {...p} path={<><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></>} />,
+            MapPin: (p) => <Icon {...p} path={<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></>} />,
+            Menu: (p) => <Icon {...p} path={<><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></>} />,
+            X: (p) => <Icon {...p} path={<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>} />,
+            ChevronRight: (p) => <Icon {...p} path={<path d="m9 18 6-6-6-6"/>} />,
+            ChevronLeft: (p) => <Icon {...p} path={<path d="m15 18-6-6 6-6"/>} />,
+            CheckCircle: (p) => <Icon {...p} path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></>} />,
+            Factory: (p) => <Icon {...p} path={<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>} />,
+            Cpu: (p) => <Icon {...p} path={<><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></>} />,
+            AlertCircle: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></>} />,
+            Lock: (p) => <Icon {...p} path={<><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></>} />,
+            ArrowLeft: (p) => <Icon {...p} path={<><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></>} />,
+            Trash2: (p) => <Icon {...p} path={<><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></>} />,
+            RefreshCw: (p) => <Icon {...p} path={<><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></>} />,
+            Search: (p) => <Icon {...p} path={<><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></>} />,
+            Gauge: (p) => <Icon {...p} path={<><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></>} />,
+            Plug: (p) => <Icon {...p} path={<><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></>} />
+        };
+
+        // --- Components ---
+
+        // Image Modal Component (Gallery Support)
+        const ImageModal = ({ images, title, onClose }) => {
+            const [currentIndex, setCurrentIndex] = React.useState(0);
+            
+            // If no images or empty array
+            if (!images || images.length === 0) return null;
+
+            const handleNext = (e) => {
+                e.stopPropagation();
+                setCurrentIndex((prev) => (prev + 1) % images.length);
+            };
+
+            const handlePrev = (e) => {
+                e.stopPropagation();
+                setCurrentIndex((prev) => (prev - 1 + images.length) % images.length);
+            };
+
+            const currentSrc = images[currentIndex];
+
+            return (
+                <div 
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-75 p-4 animate-fadeIn"
+                    onClick={onClose}
+                >
+                    <div 
+                        className="relative bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl animate-scaleIn"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        {/* Header */}
+                        <div className="flex justify-between items-center p-4 border-b">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900">{title}</h3>
+                                {images.length > 1 && (
+                                    <p className="text-xs text-gray-500">Image {currentIndex + 1} of {images.length}</p>
+                                )}
+                            </div>
+                            <button onClick={onClose} className="text-gray-500 hover:text-red-500 transition-colors p-1 rounded-full hover:bg-gray-100">
+                                <Icons.X className="w-6 h-6" />
+                            </button>
+                        </div>
+                        
+                        {/* Image Area */}
+                        <div className="flex-1 overflow-hidden relative bg-gray-100 flex items-center justify-center group">
+                            
+                            {/* Prev Button */}
+                            {images.length > 1 && (
+                                <button 
+                                    onClick={handlePrev}
+                                    className="absolute left-2 md:left-4 z-10 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-lg transition-all focus:outline-none"
+                                >
+                                    <Icons.ChevronLeft className="w-6 h-6" />
+                                </button>
+                            )}
+
+                            <img 
+                                key={currentSrc} // Force re-render on change
+                                src={currentSrc} 
+                                alt={`${title} - ${currentIndex + 1}`} 
+                                className="max-w-full max-h-[70vh] object-contain shadow-sm animate-fadeIn" 
+                                onError={(e) => {
+                                    e.target.style.display = 'none';
+                                    e.target.parentElement.innerHTML += '<div class="absolute inset-0 flex items-center justify-center pointer-events-none"><div class="text-center p-8 bg-white/90 rounded-lg"><p class="text-red-500 font-bold mb-2">Image Not Found</p><p class="text-sm text-gray-500">Missing file: <strong>'+currentSrc+'</strong></p></div></div>';
+                                }}
+                            />
+
+                            {/* Next Button */}
+                            {images.length > 1 && (
+                                <button 
+                                    onClick={handleNext}
+                                    className="absolute right-2 md:right-4 z-10 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-lg transition-all focus:outline-none"
+                                >
+                                    <Icons.ChevronRight className="w-6 h-6" />
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Footer */}
+                        <div className="p-3 text-center bg-gray-50 text-sm text-gray-500 border-t">
+                            {images.length > 1 ? 'Use arrows to view more • ' : ''} Click anywhere outside to close
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // Updated ProductCard with Gallery support
+        const ProductCard = ({ title, description, icon: Icon, images, onOpenModal }) => {
+            const hasImages = images && images.length > 0;
+            const coverImage = hasImages ? images[0] : null;
+
+            return (
+                <div 
+                    className={`bg-white p-6 rounded-xl shadow-md hover:shadow-xl transition-all duration-300 border-t-4 border-emerald-600 group h-full flex flex-col ${hasImages ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                    onClick={() => hasImages && onOpenModal(images, title)}
+                >
+                    <div className="flex justify-between items-start mb-4">
+                        <div className="w-14 h-14 bg-emerald-50 rounded-full flex items-center justify-center group-hover:bg-emerald-600 transition-colors duration-300 shrink-0">
+                            <Icon className="w-8 h-8 text-emerald-600 group-hover:text-white transition-colors duration-300" />
+                        </div>
+                        {/* Visual cue that image is available */}
+                        {hasImages && (
+                            <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-full flex items-center border border-emerald-100 shadow-sm group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                                <Icons.Search className="w-3 h-3 mr-1" /> 
+                                {images.length > 1 ? `View ${images.length} Photos` : 'View Photo'}
+                            </span>
+                        )}
+                    </div>
+                    
+                    <h3 className="text-xl font-bold text-gray-800 mb-2">{title}</h3>
+                    <p className="text-gray-600 text-sm flex-grow">{description}</p>
+                    {hasImages && (
+                        <p className="text-xs text-emerald-500 mt-2 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                            Click to view gallery
+                        </p>
+                    )}
+                </div>
+            );
+        };
+
+        const SectionTitle = ({ title, subtitle }) => (
+            <div className="text-center mb-12">
+                <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-4">{title}</h2>
+                <div className="w-24 h-1 bg-emerald-500 mx-auto rounded-full mb-4"></div>
+                {subtitle && <p className="text-gray-600 max-w-2xl mx-auto">{subtitle}</p>}
+            </div>
+        );
+
+        // --- Admin Dashboard Component (Unchanged) ---
+        const AdminDashboard = ({ goBack, user }) => {
+            const [inquiries, setInquiries] = React.useState([]);
+            const [loading, setLoading] = React.useState(true);
+            const [isAuthenticated, setIsAuthenticated] = React.useState(false);
+            const [password, setPassword] = React.useState('');
+            const [error, setError] = React.useState('');
+            const [searchTerm, setSearchTerm] = React.useState('');
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                if (password === 'admin123') {
+                    setIsAuthenticated(true);
+                    fetchData();
+                } else {
+                    setError('Invalid password');
+                }
+            };
+
+            const fetchData = async () => {
+                if (!firebaseInitialized || !user) {
+                    setLoading(false);
+                    return;
+                }
+                setLoading(true);
+                try {
+                    const snapshot = await db.collection('artifacts').doc(firebaseConfig.appId).collection('public').doc('data').collection('contact_inquiries').get();
+                    
+                    const data = snapshot.docs.map(doc => ({
+                        id: doc.id,
+                        ...doc.data(),
+                        createdAt: doc.data().timestamp ? new Date(doc.data().timestamp.seconds * 1000) : new Date()
+                    }));
+                    
+                    data.sort((a, b) => b.createdAt - a.createdAt);
+                    setInquiries(data);
+                } catch (err) {
+                    console.error("Error fetching data:", err);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleDelete = async (id) => {
+                if (!window.confirm('Are you sure you want to delete this inquiry?')) return;
+                try {
+                    await db.collection('artifacts').doc(firebaseConfig.appId).collection('public').doc('data').collection('contact_inquiries').doc(id).delete();
+                    setInquiries(prev => prev.filter(item => item.id !== id));
+                } catch (err) {
+                    console.error("Error deleting:", err);
+                    alert("Failed to delete item.");
+                }
+            };
+
+            if (!isAuthenticated) {
+                return (
+                    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-xl shadow-xl max-w-md w-full">
+                            <div className="text-center mb-6">
+                                <div className="bg-emerald-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+                                    <Icons.Lock className="w-8 h-8 text-emerald-600" />
+                                </div>
+                                <h2 className="text-2xl font-bold text-gray-800">Admin Login</h2>
+                                <p className="text-gray-500 text-sm">Restricted access area</p>
+                            </div>
+                            <form onSubmit={handleLogin} className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                                    <input 
+                                        type="password" 
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                                        placeholder="Enter password (admin123)"
+                                    />
+                                </div>
+                                {error && <p className="text-red-500 text-sm">{error}</p>}
+                                <button type="submit" className="w-full bg-emerald-600 text-white py-2 rounded-lg font-bold hover:bg-emerald-700 transition">
+                                    Access Dashboard
+                                </button>
+                                <button type="button" onClick={goBack} className="w-full text-gray-500 text-sm py-2 hover:text-gray-700">
+                                    Return to Website
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                );
+            }
+
+            const filteredInquiries = inquiries.filter(inq => 
+                inq.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                inq.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                inq.productInterest?.toLowerCase().includes(searchTerm.toLowerCase())
+            );
+
+            return (
+                <div className="min-h-screen bg-gray-50">
+                    <nav className="bg-emerald-800 text-white shadow-lg sticky top-0 z-50">
+                        <div className="container mx-auto px-4 py-4 flex justify-between items-center">
+                            <div className="flex items-center space-x-4">
+                                <button onClick={goBack} className="p-2 hover:bg-emerald-700 rounded-lg transition">
+                                    <Icons.ArrowLeft className="w-5 h-5" />
+                                </button>
+                                <h1 className="text-xl font-bold">Admin Dashboard</h1>
+                            </div>
+                            <button onClick={fetchData} className="flex items-center space-x-2 bg-emerald-700 px-4 py-2 rounded-lg hover:bg-emerald-600 transition">
+                                <Icons.RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                                <span className="hidden sm:inline">Refresh Data</span>
+                            </button>
+                        </div>
+                    </nav>
+
+                    <div className="container mx-auto px-4 py-8">
+                        <div className="mb-6 flex flex-col sm:flex-row justify-between items-center gap-4">
+                            <div className="relative w-full sm:w-96">
+                                <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 flex items-center justify-center">
+                                    <Icons.Search className="w-4 h-4"/>
+                                </div>
+                                <input 
+                                type="text" 
+                                placeholder="Search inquiries..." 
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                className="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
+                                />
+                            </div>
+                            <div className="text-sm text-gray-500">
+                                Total Inquiries: <span className="font-bold text-gray-800">{inquiries.length}</span>
+                            </div>
+                        </div>
+
+                        {loading && inquiries.length === 0 ? (
+                        <div className="flex justify-center py-20">
+                            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-emerald-600"></div>
+                        </div>
+                        ) : filteredInquiries.length === 0 ? (
+                        <div className="bg-white rounded-xl shadow-sm p-12 text-center">
+                            <div className="bg-gray-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <Icons.Mail className="w-8 h-8 text-gray-400" />
+                            </div>
+                            <h3 className="text-lg font-medium text-gray-900">No inquiries found</h3>
+                            <p className="text-gray-500 mt-1">Wait for customers to contact you via the website form.</p>
+                        </div>
+                        ) : (
+                        <div className="grid gap-6">
+                            {filteredInquiries.map((inq) => (
+                            <div key={inq.id} className="bg-white rounded-xl shadow-sm hover:shadow-md transition border border-gray-100 overflow-hidden">
+                                <div className="p-6">
+                                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 pb-4 border-b border-gray-50">
+                                    <div>
+                                        <div className="flex items-center space-x-2">
+                                            <h3 className="text-lg font-bold text-gray-800">{inq.fullName}</h3>
+                                            <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-1 rounded-full font-medium">
+                                                {inq.productInterest}
+                                            </span>
+                                        </div>
+                                        <p className="text-gray-500 text-sm flex items-center mt-1">
+                                            <span className="mr-1 inline-block align-middle"><Icons.Mail className="w-3 h-3" /></span> {inq.email}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center space-x-4 mt-2 md:mt-0">
+                                        <span className="text-xs text-gray-400 font-mono">
+                                            {inq.createdAt.toLocaleDateString()} {inq.createdAt.toLocaleTimeString()}
+                                        </span>
+                                        <button 
+                                            onClick={() => handleDelete(inq.id)}
+                                            className="text-red-400 hover:text-red-600 p-2 hover:bg-red-50 rounded-full transition"
+                                            title="Delete Inquiry"
+                                        >
+                                            <Icons.Trash2 className="w-5 h-5" />
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="bg-gray-50 p-4 rounded-lg text-gray-700 text-sm leading-relaxed">
+                                    {inq.message}
+                                </div>
+                                </div>
+                            </div>
+                            ))}
+                        </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Main App Component ---
+
+        function App() {
+            const [currentView, setCurrentView] = React.useState('home');
+            const [isMenuOpen, setIsMenuOpen] = React.useState(false);
+            const [scrolled, setScrolled] = React.useState(false);
+            const [user, setUser] = React.useState(null);
+            const [authLoading, setAuthLoading] = React.useState(true);
+            const [formData, setFormData] = React.useState({
+                fullName: '',
+                email: '',
+                productInterest: 'General Inquiry',
+                message: ''
+            });
+            const [submitStatus, setSubmitStatus] = React.useState('idle');
+
+            // Modal State
+            const [selectedImages, setSelectedImages] = React.useState(null);
+            const [selectedTitle, setSelectedTitle] = React.useState('');
+
+            // Product Data with MULTIPLE Images (Gallery Support)
+            const products = [
+                {
+                    title: "Meter Base",
+                    description: "Heavy-duty meter sockets and bases designed for secure and accurate utility metering connections.",
+                    icon: Icons.Gauge,
+                    // ENTER YOUR METER BASE IMAGES HERE. SEPARATE WITH COMMAS.
+                    images: ["kwh-meter base.jpg"]                                             
+                },
+                {
+                    title: "Instrument Transformers",
+                    description: "Precision Current (CT) and Potential (PT) transformers for accurate metering and protection.",
+                    icon: Icons.Activity,
+                    images: ["IMG_9618.JPG","IMG_9619.JPG"]
+                },
+                {
+                    title: "KWH Meters & AMI",
+                    description: "Advanced Smart Metering Infrastructure (AMI) and digital kilowatt-hour meters for modern grids.",
+                    icon: Icons.Cpu,
+                    images: ["IMG_9608.JPG","IMG_9609.JPG","IMG_9613.JPG","IMG_9614.JPG","IMG_9612.JPG","IMG_9611.JPG","IMG_9610.JPG","IMG_9615.JPG","IMG_9616.JPG"]
+                },
+                {
+                    title: "Distribution Transformers",
+                    description: "Reliable pole-mounted and pad-mounted transformers for efficient power distribution.",
+                    icon: Icons.Box,
+                    images: ["distribution.jpg"]
+                },
+                {
+                    title: "Substation Equipment",
+                    description: "Complete solutions for substations including switchgear, insulators, and protection devices.",
+                    icon: Icons.Zap,
+                    images: ["substation.jpg"]
+                },
+                {
+                    title: "Energy Storage",
+                    description: "Modern Battery Energy Storage Systems (BESS) for grid stability and renewable integration.",
+                    icon: Icons.Battery,
+                    images: ["IMG_9617.JPG"]
+                }
+            ];
+
+            React.useEffect(() => {
+                const initAuth = async () => {
+                    if (!firebaseInitialized) {
+                        setAuthLoading(false);
+                        return;
+                    }
+                    try {
+                        await auth.signInAnonymously();
+                        auth.onAuthStateChanged((u) => {
+                            setUser(u);
+                            setAuthLoading(false);
+                        });
+                    } catch (err) {
+                        console.error("Auth Error", err);
+                        setAuthLoading(false);
+                    }
+                };
+                initAuth();
+            }, []);
+
+            React.useEffect(() => {
+                const handleScroll = () => setScrolled(window.scrollY > 50);
+                window.addEventListener('scroll', handleScroll);
+                return () => window.removeEventListener('scroll', handleScroll);
+            }, []);
+
+            const scrollToSection = (id) => {
+                if (currentView !== 'home') {
+                    setCurrentView('home');
+                    setTimeout(() => {
+                        const element = document.getElementById(id);
+                        if (element) element.scrollIntoView({ behavior: 'smooth' });
+                    }, 100);
+                } else {
+                    const element = document.getElementById(id);
+                    if (element) {
+                        element.scrollIntoView({ behavior: 'smooth' });
+                    }
+                }
+                setIsMenuOpen(false);
+            };
+
+            const handleInputChange = (e) => {
+                const { name, value } = e.target;
+                setFormData(prev => ({ ...prev, [name]: value }));
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setSubmitStatus('submitting');
+
+                if (!firebaseInitialized || !user) {
+                    console.log("Demo Submission (No Firebase)");
+                    setTimeout(() => {
+                        setSubmitStatus('success');
+                        setFormData({ fullName: '', email: '', productInterest: 'General Inquiry', message: '' });
+                        setTimeout(() => setSubmitStatus('idle'), 3000);
+                    }, 1500);
+                    return;
+                }
+
+                try {
+                    await db.collection('artifacts').doc(firebaseConfig.appId).collection('public').doc('data').collection('contact_inquiries').add({
+                        ...formData,
+                        userId: user.uid,
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    setSubmitStatus('success');
+                    setFormData({ fullName: '', email: '', productInterest: 'General Inquiry', message: '' });
+                    setTimeout(() => setSubmitStatus('idle'), 3000);
+                } catch (error) {
+                    console.error("Error submitting form: ", error);
+                    setSubmitStatus('error');
+                }
+            };
+
+            const openImageModal = (images, title) => {
+                setSelectedImages(images);
+                setSelectedTitle(title);
+            };
+
+            const closeImageModal = () => {
+                setSelectedImages(null);
+                setSelectedTitle('');
+            };
+
+            if (currentView === 'admin') {
+                return <AdminDashboard goBack={() => setCurrentView('home')} user={user} />;
+            }
+
+            return (
+                <div className="min-h-screen bg-gray-50 font-sans text-gray-800">
+                    {/* Image Modal */}
+                    {selectedImages && (
+                        <ImageModal 
+                            images={selectedImages} 
+                            title={selectedTitle} 
+                            onClose={closeImageModal} 
+                        />
+                    )}
+
+                    {/* Navigation */}
+                    <nav className={`fixed w-full z-50 transition-all duration-300 ${scrolled ? 'bg-white shadow-lg py-2' : 'bg-transparent py-4'}`}>
+                        <div className="container mx-auto px-4 md:px-8 flex justify-between items-center">
+                            <div className="flex items-center space-x-2 cursor-pointer" onClick={() => scrollToSection('home')}>
+                                <div className="bg-emerald-600 p-2 rounded-lg">
+                                    <Icons.Zap className="text-yellow-400 w-6 h-6 fill-current" />
+                                </div>
+                                <div className="flex flex-col">
+                                    <span className={`text-xl font-bold leading-none ${scrolled ? 'text-gray-900' : 'text-emerald-900'}`}>
+                                        METRO POWER
+                                    </span>
+                                    <span className={`text-xs font-semibold tracking-wider ${scrolled ? 'text-gray-600' : 'text-emerald-800'}`}>
+                                        AND TRADING SUPPLIES, INC.
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Desktop Menu */}
+                            <div className="hidden md:flex items-center space-x-8">
+                                {['Home', 'Products', 'Services', 'Contact'].map((item) => (
+                                    <button 
+                                        key={item}
+                                        onClick={() => scrollToSection(item.toLowerCase())}
+                                        className={`font-medium hover:text-emerald-600 transition-colors ${scrolled ? 'text-gray-700' : 'text-gray-800'}`}
+                                    >
+                                        {item}
+                                    </button>
+                                ))}
+                                <button 
+                                    onClick={() => scrollToSection('contact')}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-full font-medium transition-colors shadow-lg hover:shadow-emerald-500/30 active:scale-95 transform duration-150"
+                                >
+                                    Get Quote
+                                </button>
+                            </div>
+
+                            {/* Mobile Menu Button */}
+                            <button 
+                                className="md:hidden p-2 text-gray-700 rounded-md hover:bg-gray-100"
+                                onClick={() => setIsMenuOpen(!isMenuOpen)}
+                            >
+                                {isMenuOpen ? <Icons.X /> : <Icons.Menu />}
+                            </button>
+                        </div>
+
+                        {/* Mobile Menu Overlay */}
+                        {isMenuOpen && (
+                            <div className="absolute top-full left-0 w-full bg-white shadow-xl border-t border-gray-100 md:hidden flex flex-col p-4 space-y-4">
+                                {['Home', 'Products', 'Services', 'Contact'].map((item) => (
+                                    <button 
+                                        key={item}
+                                        onClick={() => scrollToSection(item.toLowerCase())}
+                                        className="text-left py-3 px-4 hover:bg-emerald-50 text-gray-700 rounded-lg font-medium"
+                                    >
+                                        {item}
+                                    </button>
+                                ))}
+                                <button 
+                                    onClick={() => scrollToSection('contact')}
+                                    className="bg-emerald-600 text-white py-3 px-4 rounded-lg font-medium text-center"
+                                >
+                                    Get Quote
+                                </button>
+                            </div>
+                        )}
+                    </nav>
+
+                    {/* Hero Section */}
+                    <section id="home" className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-gradient-to-br from-emerald-50 to-white">
+                        <div className="absolute top-0 right-0 w-1/3 h-full bg-emerald-100/50 skew-x-12 translate-x-20 pointer-events-none"></div>
+                        <div className="container mx-auto px-4 md:px-8 relative z-10">
+                            <div className="max-w-3xl">
+                                <div className="flex flex-wrap gap-3 mb-6">
+                                    <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-sm font-bold tracking-wide">WHOLESALER</span>
+                                    <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-sm font-bold tracking-wide">IMPORTER</span>
+                                    <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-sm font-bold tracking-wide">CONTRACTOR</span>
+                                </div>
+                                <h1 className="text-5xl md:text-6xl font-extrabold text-gray-900 mb-6 leading-tight">
+                                    Powering Progress <br/>
+                                    <span className="text-emerald-600">Connecting Communities</span>
+                                </h1>
+                                <p className="text-xl text-gray-600 mb-8 leading-relaxed max-w-2xl">
+                                    Your trusted partner for high-quality electrical distribution, metering solutions, and energy infrastructure equipment in the Philippines.
+                                </p>
+                                <div className="flex flex-col sm:flex-row gap-4">
+                                    <button 
+                                        onClick={() => scrollToSection('products')}
+                                        className="bg-emerald-600 text-white px-8 py-4 rounded-lg font-bold text-lg hover:bg-emerald-700 transition-all shadow-lg hover:shadow-emerald-500/30 flex items-center justify-center group active:scale-95"
+                                    >
+                                        View Catalog
+                                        <span className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform inline-flex items-center justify-center"><Icons.ChevronRight /></span>
+                                    </button>
+                                    <button 
+                                        onClick={() => scrollToSection('contact')}
+                                        className="bg-white text-emerald-700 border-2 border-emerald-600 px-8 py-4 rounded-lg font-bold text-lg hover:bg-emerald-50 transition-all flex items-center justify-center active:scale-95"
+                                    >
+                                        Contact Sales
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Products Grid */}
+                    <section id="products" className="py-20 bg-white">
+                        <div className="container mx-auto px-4 md:px-8">
+                            <SectionTitle 
+                                title="Featured Equipment" 
+                                subtitle="Top-tier electrical components for residential, commercial, and industrial applications."
+                            />
+                            
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                                {products.map((product, index) => (
+                                    <ProductCard 
+                                        key={index}
+                                        title={product.title} 
+                                        description={product.description}
+                                        icon={product.icon} 
+                                        images={product.images}
+                                        onOpenModal={openImageModal}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Services */}
+                    <section id="services" className="py-20 bg-gray-900 text-white relative overflow-hidden">
+                        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(#10b981 1px, transparent 1px)', backgroundSize: '30px 30px' }}></div>
+                        
+                        <div className="container mx-auto px-4 md:px-8 relative z-10">
+                            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-12">
+                                <div className="lg:w-1/3">
+                                    <h2 className="text-3xl font-bold mb-6 text-emerald-400">Complete Product Line</h2>
+                                    <p className="text-gray-300 mb-6">
+                                        We supply a comprehensive range of electrical materials and equipment. As direct importers and wholesalers, we ensure competitive pricing and availability.
+                                    </p>
+                                    <div className="bg-emerald-800/50 p-6 rounded-xl border border-emerald-700">
+                                        <h4 className="font-bold text-white mb-2 flex items-center">
+                                            <span className="mr-2 text-emerald-400 inline-flex items-center"><Icons.Factory className="w-5 h-5"/></span> Manufacturer & Contractor
+                                        </h4>
+                                        <p className="text-sm text-gray-300">
+                                            Beyond supply, we offer contracting services for installation and maintenance of electrical systems.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="lg:w-2/3 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+                                    {[
+                                        "Kilowatt-Hour Meters",
+                                        "Meter Sockets",
+                                        "Meter Test Equipment",
+                                        "Instrument Transformers",
+                                        "Distribution Equipment",
+                                        "Substation Equipment",
+                                        "Wires & Cables",
+                                        "Panel Board & Breakers",
+                                        "Pole Line Hardware",
+                                        "Lightings / Street Lights",
+                                        "Battery Energy Storage"
+                                    ].map((item, idx) => (
+                                        <div key={idx} className="flex items-center space-x-3 p-3 hover:bg-white/5 rounded-lg transition-colors border-b border-gray-800 sm:border-none">
+                                            <div className="w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_10px_#10b981]"></div>
+                                            <span className="font-medium text-gray-200">{item}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Contact Section */}
+                    <section id="contact" className="py-20 bg-emerald-50">
+                        <div className="container mx-auto px-4 md:px-8">
+                            <SectionTitle title="Get In Touch" subtitle="Contact us for quotes, technical specifications, or partnership inquiries." />
+
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                                {/* Cards */}
+                                <div className="lg:col-span-1 space-y-6">
+                                    <div className="bg-white p-6 rounded-xl shadow-md border-l-4 border-emerald-500">
+                                        <div className="flex items-start space-x-4">
+                                            <div className="bg-emerald-100 p-3 rounded-lg">
+                                                <Icons.Phone className="w-6 h-6 text-emerald-700" />
+                                            </div>
+                                            <div>
+                                                <h3 className="font-bold text-gray-800 mb-1">Call Us</h3>
+                                                <p className="text-gray-600 font-mono text-sm hover:text-emerald-600 transition-colors"><a href="tel:0446414486">044-6414486</a></p>
+                                                <p className="text-gray-600 font-mono text-sm hover:text-emerald-600 transition-colors"><a href="tel:09258265455">0925-8265455</a></p>
+                                                <p className="text-gray-600 font-mono text-sm hover:text-emerald-600 transition-colors"><a href="tel:09258951158">0925-8951158</a></p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white p-6 rounded-xl shadow-md border-l-4 border-emerald-500">
+                                        <div className="flex items-start space-x-4">
+                                            <div className="bg-emerald-100 p-3 rounded-lg">
+                                                <Icons.Mail className="w-6 h-6 text-emerald-700" />
+                                            </div>
+                                            <div>
+                                                <h3 className="font-bold text-gray-800 mb-1">Email Us</h3>
+                                                <p className="text-gray-600 break-all text-sm hover:text-emerald-600 transition-colors"><a href="mailto:sales@metropowercorporation.com">sales@metropowercorporation.com</a></p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white p-6 rounded-xl shadow-md border-l-4 border-emerald-500">
+                                        <div className="flex items-start space-x-4">
+                                            <div className="bg-emerald-100 p-3 rounded-lg">
+                                                <Icons.MapPin className="w-6 h-6 text-emerald-700" />
+                                            </div>
+                                            <div>
+                                                <h3 className="font-bold text-gray-800 mb-1">Office Address</h3>
+                                                <p className="text-gray-600 text-sm">315 Palosapis St. Brgy. Sta. Clara, Santa Maria Bulacan</p>
+                                                <h3 className="font-bold text-gray-800 mt-4 mb-1">Warehouse</h3>
+                                                <p className="text-gray-600 text-sm">Lot 431 A&B, Sta. Clara de Pandi Estates, Santa Maria Bulacan</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Form & Map */}
+                                <div className="lg:col-span-2 bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row">
+                                    <div className="md:w-1/2 p-8 bg-emerald-700 text-white">
+                                        <h3 className="text-2xl font-bold mb-4">Send us a message</h3>
+                                        <p className="mb-8 text-emerald-100">
+                                            Need a quote for a bulk order or specific transformer specifications? Fill out the form and our sales team will get back to you within 24 hours.
+                                        </p>
+                                        
+                                        <form className="space-y-4" onSubmit={handleSubmit}>
+                                            <div>
+                                                <label className="block text-sm font-medium text-emerald-100 mb-1">Full Name</label>
+                                                <input 
+                                                    type="text" 
+                                                    name="fullName"
+                                                    value={formData.fullName}
+                                                    onChange={handleInputChange}
+                                                    required
+                                                    className="w-full px-4 py-2 rounded-lg bg-emerald-800 border border-emerald-600 text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 placeholder-emerald-300/50" 
+                                                    placeholder="John Doe" 
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-emerald-100 mb-1">Email Address</label>
+                                                <input 
+                                                    type="email" 
+                                                    name="email"
+                                                    value={formData.email}
+                                                    onChange={handleInputChange}
+                                                    required
+                                                    className="w-full px-4 py-2 rounded-lg bg-emerald-800 border border-emerald-600 text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 placeholder-emerald-300/50" 
+                                                    placeholder="john@company.com" 
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-emerald-100 mb-1">Product Interest</label>
+                                                <select 
+                                                    name="productInterest"
+                                                    value={formData.productInterest}
+                                                    onChange={handleInputChange}
+                                                    className="w-full px-4 py-2 rounded-lg bg-emerald-800 border border-emerald-600 text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                                                >
+                                                    <option>General Inquiry</option>
+                                                    <option>Meters & Sockets</option>
+                                                    <option>Transformers</option>
+                                                    <option>Substation Equipment</option>
+                                                    <option>Energy Storage</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-emerald-100 mb-1">Message</label>
+                                                <textarea 
+                                                    name="message"
+                                                    value={formData.message}
+                                                    onChange={handleInputChange}
+                                                    required
+                                                    rows="4" 
+                                                    className="w-full px-4 py-2 rounded-lg bg-emerald-800 border border-emerald-600 text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 placeholder-emerald-300/50" 
+                                                    placeholder="Tell us about your project needs..."
+                                                ></textarea>
+                                            </div>
+                                            <button 
+                                                type="submit" 
+                                                disabled={authLoading || submitStatus === 'submitting'}
+                                                className="w-full bg-white text-emerald-800 font-bold py-3 rounded-lg hover:bg-emerald-50 transition-colors disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
+                                            >
+                                                {authLoading ? 'Initializing...' : 
+                                                submitStatus === 'submitting' ? 'Sending...' : 
+                                                submitStatus === 'success' ? 'Message Sent!' : 
+                                                'Send Inquiry'}
+                                            </button>
+                                            {submitStatus === 'error' && <p className="text-red-300 text-sm text-center flex items-center justify-center mt-2"><Icons.AlertCircle className="w-4 h-4 mr-1"/> Connection error. Try again.</p>}
+                                            {submitStatus === 'success' && <p className="text-emerald-300 text-sm text-center mt-2">Thank you! We will contact you soon.</p>}
+                                        </form>
+                                    </div>
+                                    
+                                    <div className="md:w-1/2 bg-gray-200 relative min-h-[300px] md:min-h-full">
+                                        <div className="absolute inset-0 flex items-center justify-center">
+                                            <div className="text-center p-6">
+                                                <Icons.MapPin className="w-12 h-12 text-gray-400 mx-auto mb-2" />
+                                                <p className="text-gray-500 font-medium">Office Location</p>
+                                                <p className="text-gray-400 text-sm">Sta. Clara, Santa Maria</p>
+                                            </div>
+                                        </div>
+                                        <iframe 
+                                            className="w-full h-full absolute inset-0 transition-all duration-500"
+                                            frameBorder="0" 
+                                            scrolling="no" 
+                                            marginHeight="0" 
+                                            marginWidth="0" 
+                                            src="https://www.openstreetmap.org/export/embed.html?bbox=120.9460%2C14.8230%2C120.9660%2C14.8430&amp;layer=mapnik&amp;marker=14.8330%2C120.9560"
+                                            title="Map Location"
+                                        ></iframe>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Footer */}
+                    <footer className="bg-gray-900 text-white py-12 border-t border-gray-800">
+                        <div className="container mx-auto px-4 md:px-8">
+                            <div className="flex flex-col md:flex-row justify-between items-center mb-8">
+                                <div className="flex items-center space-x-2 mb-4 md:mb-0">
+                                    <Icons.Zap className="text-emerald-500 w-8 h-8 fill-current" />
+                                    <div>
+                                        <h2 className="text-2xl font-bold">METRO POWER</h2>
+                                        <p className="text-xs text-gray-400 tracking-widest">AND TRADING SUPPLIES, INC.</p>
+                                    </div>
+                                </div>
+                                <div className="flex space-x-6">
+                                    <button onClick={() => setCurrentView('admin')} className="text-gray-400 hover:text-white transition-colors text-sm flex items-center">
+                                        <Icons.Lock className="w-3 h-3 mr-1" /> Admin Login
+                                    </button>
+                                    <a href="#" className="text-gray-400 hover:text-white transition-colors">Privacy Policy</a>
+                                    <a href="#" className="text-gray-400 hover:text-white transition-colors">Terms of Service</a>
+                                </div>
+                            </div>
+                            <div className="border-t border-gray-800 pt-8 text-center text-gray-500 text-sm">
+                                &copy; {new Date().getFullYear()} Pierre C. De La Cruz. All rights reserved.
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
